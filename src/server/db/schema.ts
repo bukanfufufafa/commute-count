@@ -145,6 +145,10 @@ export const vehicles = sqliteTable(
       .references(() => user.id, { onDelete: "cascade" }),
     name: d.text({ length: 100 }).notNull(), // misal: "Honda Beat"
     subtitle: d.text({ length: 100 }), // misal: "Daily ride" / "Weekend ride"
+    vehicleType: d
+      .text({ length: 255 })
+      .default("MOTORCYCLE")
+      .notNull(),
     efficiencyKmPerLiter: d.real().notNull(), // misal: 45.0 (km/L)
     fuelType: d.text({ length: 50 }).notNull(), // misal: "Pertalite", "Pertamax"
     fuelPricePerLiter: d.integer({ mode: "number" }).notNull(), // misal: 10000 (Rp)
