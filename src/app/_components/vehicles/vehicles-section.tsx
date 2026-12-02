@@ -2,27 +2,18 @@
 
 import { useState } from "react";
 import {
-  AlertTriangle,
   Bike,
   Car,
   CheckCircle2,
-  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
   Trash2,
 } from "lucide-react";
 import VehicleFormDialog from "@/app/_components/vehicles/vehicle-form";
+import { DeleteDialog } from "@/components/delete-dialog";
 import { useNavigationLoader } from "@/components/navigation-loader";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -258,62 +249,32 @@ export default function VehiclesSection() {
         </button>
       </div>
 
-      {/* Dialog Create & Edit Kendaraan */}
+      {/* dialogs */}
       <VehicleFormDialog
         open={isFormOpen}
         onOpenChange={setIsFormOpen}
         initialData={selectedVehicle}
       />
 
-      {/* Dialog Konfirmasi Hapus Kendaraan */}
-      <Dialog
+      <DeleteDialog
         open={Boolean(vehicleToDelete)}
         onOpenChange={(open) => {
           if (!open) setVehicleToDelete(null);
         }}
-      >
-        <DialogContent className="rounded-2xl border-slate-200/80 bg-white sm:max-w-md">
-          <DialogHeader>
-            <div className="mb-2 flex size-10 items-center justify-center rounded-xl bg-red-50 text-red-600">
-              <AlertTriangle className="size-5" />
-            </div>
-            <DialogTitle className="text-base font-semibold text-slate-900">
-              Hapus Kendaraan?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-500">
-              Apakah Anda yakin ingin menghapus{" "}
-              <span className="font-semibold text-slate-700">
-                {vehicleToDelete?.name}
-              </span>
-              ? Data skenario simulasi yang terhubung tetap tersimpan, namun
-              referensi ke kendaraan ini akan dilepas.
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogFooter className="pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setVehicleToDelete(null)}
-              disabled={deleteMutation.isPending}
-              className="cursor-pointer rounded-lg border-slate-200"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              onClick={handleConfirmDelete}
-              disabled={deleteMutation.isPending}
-              className="cursor-pointer rounded-lg bg-red-600 font-semibold text-white shadow-none hover:bg-red-700"
-            >
-              {deleteMutation.isPending && (
-                <Loader2 className="mr-2 size-4 animate-spin" />
-              )}
-              Ya, Hapus
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        title="Hapus Kendaraan?"
+        description={
+          <>
+            Apakah Anda yakin ingin menghapus{" "}
+            <span className="font-semibold text-slate-700">
+              {vehicleToDelete?.name}
+            </span>
+            ? Data skenario simulasi yang terhubung tetap tersimpan, namun
+            referensi ke kendaraan ini akan dilepas.
+          </>
+        }
+        onConfirm={handleConfirmDelete}
+        isLoading={deleteMutation.isPending}
+      />
     </section>
   );
 }
