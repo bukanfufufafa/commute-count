@@ -50,7 +50,10 @@ export default function VehiclesSection() {
       startLoading();
     },
     onSuccess: async (activated) => {
-      await utils.commute.getVehicles.invalidate();
+      await Promise.all([
+        utils.commute.getVehicles.invalidate(),
+        utils.commute.getActiveContext.invalidate(),
+      ]);
       const message = `"${activated?.name}" sekarang menjadi kendaraan aktif.`;
       finishWithToast(message);
     },

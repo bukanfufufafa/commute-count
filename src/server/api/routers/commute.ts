@@ -19,7 +19,22 @@ const vehicleInputSchema = z.object({
   isActive: z.boolean().default(false),
 });
 
+const routeInputSchema = z.object({
+  name: z.string().min(1, "Nama rute wajib diisi").max(150),
+  roundTripDistanceKm: z.coerce
+    .number()
+    .positive("Jarak pulang-pergi harus lebih dari 0"),
+  avgTrafficMinutes: z.coerce
+    .number()
+    .min(0, "Rata-rata macet tidak boleh negatif"),
+  stdDevTrafficMinutes: z.coerce
+    .number()
+    .min(0, "Simpangan baku tidak boleh negatif"),
+  isActive: z.boolean().default(false),
+});
+
 export const commuteRouter = createTRPCRouter({
+  // --- VEHICLES ---
   getVehicles: protectedProcedure.query(async ({ ctx }) => {
     return ctx.db.query.vehicles.findMany({
       where: eq(vehicles.userId, ctx.session.user.id),
@@ -34,8 +49,8 @@ export const commuteRouter = createTRPCRouter({
         where: eq(vehicles.userId, ctx.session.user.id),
       });
 
-      // if this is the first vehicle, set it as active automatically.
-      const shouldBeActive = existingVehicles.length === 0 ? true : input.isActive;
+      const shouldBeActive =
+        existingVehicles.length === 0 ? true : input.isActive;
 
       if (shouldBeActive) {
         await ctx.db
@@ -58,11 +73,7 @@ export const commuteRouter = createTRPCRouter({
     }),
 
   updateVehicle: protectedProcedure
-    .input(
-      vehicleInputSchema.extend({
-        id: z.string().min(1),
-      }),
-    )
+    .input(vehicleInputSchema.extend({ id: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
       const { id, ...data } = input;
 
@@ -79,7 +90,9 @@ export const commuteRouter = createTRPCRouter({
           ...data,
           subtitle: data.subtitle ?? null,
         })
-        .where(and(eq(vehicles.id, id), eq(vehicles.userId, ctx.session.user.id)))
+        .where(
+          and(eq(vehicles.id, id), eq(vehicles.userId, ctx.session.user.id)),
+        )
         .returning();
 
       return updated;
@@ -97,7 +110,10 @@ export const commuteRouter = createTRPCRouter({
         .update(vehicles)
         .set({ isActive: true })
         .where(
-          and(eq(vehicles.id, input.id), eq(vehicles.userId, ctx.session.user.id)),
+          and(
+            eq(vehicles.id, input.id),
+            eq(vehicles.userId, ctx.session.user.id),
+          ),
         )
         .returning();
 
@@ -110,11 +126,13 @@ export const commuteRouter = createTRPCRouter({
       const [deleted] = await ctx.db
         .delete(vehicles)
         .where(
-          and(eq(vehicles.id, input.id), eq(vehicles.userId, ctx.session.user.id)),
+          and(
+            eq(vehicles.id, input.id),
+            eq(vehicles.userId, ctx.session.user.id),
+          ),
         )
         .returning();
 
-      // if the vehicle being deleted is currently active, transfer the active status to the first remaining vehicle.
       if (deleted?.isActive) {
         const remaining = await ctx.db.query.vehicles.findFirst({
           where: eq(vehicles.userId, ctx.session.user.id),
@@ -132,10 +150,129 @@ export const commuteRouter = createTRPCRouter({
       return deleted;
     }),
 
+  // --- ROUTES ---
   getRoutes: protectedProcedure.query(async ({ ctx }) => {
     return ctx.db.query.routes.findMany({
       where: eq(routes.userId, ctx.session.user.id),
       orderBy: [desc(routes.isActive), desc(routes.createdAt)],
     });
+  }),
+
+  createRoute: protectedProcedure
+    .input(routeInputSchema)
+    .mutation(async ({ ctx, input }) => {
+      const existingRoutes = await ctx.db.query.routes.findMany({
+        where: eq(routes.userId, ctx.session.user.id),
+      });
+
+      const shouldBeActive =
+        existingRoutes.length === 0 ? true : input.isActive;
+
+      if (shouldBeActive) {
+        await ctx.db
+          .update(routes)
+          .set({ isActive: false })
+          .where(eq(routes.userId, ctx.session.user.id));
+      }
+
+      const [created] = await ctx.db
+        .insert(routes)
+        .values({
+          ...input,
+          isActive: shouldBeActive,
+          userId: ctx.session.user.id,
+        })
+        .returning();
+
+      return created;
+    }),
+
+  updateRoute: protectedProcedure
+    .input(routeInputSchema.extend({ id: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      const { id, ...data } = input;
+
+      if (data.isActive) {
+        await ctx.db
+          .update(routes)
+          .set({ isActive: false })
+          .where(eq(routes.userId, ctx.session.user.id));
+      }
+
+      const [updated] = await ctx.db
+        .update(routes)
+        .set(data)
+        .where(and(eq(routes.id, id), eq(routes.userId, ctx.session.user.id)))
+        .returning();
+
+      return updated;
+    }),
+
+  setActiveRoute: protectedProcedure
+    .input(z.object({ id: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.db
+        .update(routes)
+        .set({ isActive: false })
+        .where(eq(routes.userId, ctx.session.user.id));
+
+      const [activated] = await ctx.db
+        .update(routes)
+        .set({ isActive: true })
+        .where(
+          and(eq(routes.id, input.id), eq(routes.userId, ctx.session.user.id)),
+        )
+        .returning();
+
+      return activated;
+    }),
+
+  deleteRoute: protectedProcedure
+    .input(z.object({ id: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      const [deleted] = await ctx.db
+        .delete(routes)
+        .where(
+          and(eq(routes.id, input.id), eq(routes.userId, ctx.session.user.id)),
+        )
+        .returning();
+
+      if (deleted?.isActive) {
+        const remaining = await ctx.db.query.routes.findFirst({
+          where: eq(routes.userId, ctx.session.user.id),
+          orderBy: [desc(routes.createdAt)],
+        });
+
+        if (remaining) {
+          await ctx.db
+            .update(routes)
+            .set({ isActive: true })
+            .where(eq(routes.id, remaining.id));
+        }
+      }
+
+      return deleted;
+    }),
+
+    getActiveContext: protectedProcedure.query(async ({ ctx }) => {
+    const [activeVehicle, activeRoute] = await Promise.all([
+      ctx.db.query.vehicles.findFirst({
+        where: and(
+          eq(vehicles.userId, ctx.session.user.id),
+          eq(vehicles.isActive, true),
+        ),
+      }),
+      ctx.db.query.routes.findFirst({
+        where: and(
+          eq(routes.userId, ctx.session.user.id),
+          eq(routes.isActive, true),
+        ),
+      }),
+    ]);
+
+    return {
+      activeVehicle: activeVehicle ?? null,
+      activeRoute: activeRoute ?? null,
+    };
   }),
 });

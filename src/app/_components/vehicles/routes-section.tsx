@@ -1,20 +1,111 @@
 "use client";
 
-import { MoreHorizontal, Plus } from "lucide-react";
+import { useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import RouteFormDialog from "@/app/_components/vehicles/route-form";
+import { useNavigationLoader } from "@/components/navigation-loader";
 import { Button } from "@/components/ui/button";
-import { api } from "@/trpc/react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { api, type RouterOutputs } from "@/trpc/react";
+
+type RouteItem = RouterOutputs["commute"]["getRoutes"][number];
 
 export default function RoutesSection() {
   const [routesData] = api.commute.getRoutes.useSuspenseQuery();
+  const utils = api.useUtils();
+  const { startLoading, stopLoading, finishWithToast } = useNavigationLoader();
+
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [selectedRoute, setSelectedRoute] = useState<RouteItem | null>(null);
+  const [routeToDelete, setRouteToDelete] = useState<RouteItem | null>(null);
+
+  const setActiveMutation = api.commute.setActiveRoute.useMutation({
+    onMutate: () => {
+      startLoading();
+    },
+    onSuccess: async (activated) => {
+      await Promise.all([
+        utils.commute.getVehicles.invalidate(),
+        utils.commute.getActiveContext.invalidate(),
+      ]);
+      finishWithToast(`Rute "${activated?.name}" sekarang menjadi rute aktif.`);
+    },
+    onError: (error) => {
+      finishWithToast(error.message || "Gagal mengubah rute aktif.");
+    },
+    onSettled: () => {
+      stopLoading();
+    },
+  });
+
+  const deleteMutation = api.commute.deleteRoute.useMutation({
+    onMutate: () => {
+      startLoading();
+    },
+    onSuccess: async (deleted) => {
+      await utils.commute.getRoutes.invalidate();
+      finishWithToast(`Rute "${deleted?.name}" berhasil dihapus.`);
+      setRouteToDelete(null);
+    },
+    onError: (error) => {
+      finishWithToast(error.message || "Gagal menghapus rute.");
+    },
+    onSettled: () => {
+      stopLoading();
+    },
+  });
+
+  const handleOpenCreate = () => {
+    setSelectedRoute(null);
+    setIsFormOpen(true);
+  };
+
+  const handleOpenEdit = (route: RouteItem) => {
+    setSelectedRoute(route);
+    setIsFormOpen(true);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!routeToDelete) return;
+    deleteMutation.mutate({ id: routeToDelete.id });
+  };
 
   return (
     <section className="space-y-4">
       <div className="flex h-10 items-center justify-between">
-        <h2 className="text-orange-2xl text-lg font-semibold tracking-tight">
-          Rute Perjalanan Tersimpan
-        </h2>
+        <div className="flex items-baseline gap-3">
+          <h2 className="text-orange-2xl text-lg font-semibold tracking-tight">
+            Rute Perjalanan Tersimpan
+          </h2>
+          <span className="text-xs text-slate-400">
+            {routesData.length} rute tersimpan
+          </span>
+        </div>
 
         <Button
+          onClick={handleOpenCreate}
           variant="outline"
           className="text-orange-2xl h-full cursor-pointer rounded-lg border-slate-200 bg-white px-4 font-medium shadow-none hover:bg-slate-50"
         >
@@ -88,13 +179,55 @@ export default function RoutesSection() {
                         )}
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <button
-                          type="button"
-                          className="cursor-pointer rounded-md p-1 text-slate-600 hover:bg-slate-200/50 hover:text-slate-800"
-                          aria-label={`Options for ${route.name}`}
-                        >
-                          <MoreHorizontal className="size-4" />
-                        </button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger>
+                            <button
+                              type="button"
+                              className="cursor-pointer rounded-md p-1 text-slate-600 transition hover:bg-slate-200/50 hover:text-slate-800 focus:outline-none"
+                              aria-label={`Opsi untuk ${route.name}`}
+                            >
+                              <MoreHorizontal className="size-4" />
+                            </button>
+                          </DropdownMenuTrigger>
+
+                          <DropdownMenuContent
+                            align="end"
+                            className="w-48 rounded-xl border-slate-200/80 bg-white p-1.5 shadow-md"
+                          >
+                            {!route.isActive && (
+                              <>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    setActiveMutation.mutate({ id: route.id })
+                                  }
+                                  disabled={setActiveMutation.isPending}
+                                  className="focus:bg-orange-sm/60 focus:text-orange-2xl flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700"
+                                >
+                                  <span>Jadikan Aktif</span>
+                                  <CheckCircle2 className="text-orange-lg size-4" />
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator className="my-1 bg-slate-100" />
+                              </>
+                            )}
+
+                            <DropdownMenuItem
+                              onClick={() => handleOpenEdit(route)}
+                              className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 focus:bg-slate-100"
+                            >
+                              <span>Edit Rute</span>
+                              <Pencil className="size-3.5 text-slate-500" />
+                            </DropdownMenuItem>
+
+                            <DropdownMenuItem
+                              onClick={() => setRouteToDelete(route)}
+                              disabled={deleteMutation.isPending}
+                              className="mt-0.5 flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-red-600 focus:bg-red-50 focus:text-red-700"
+                            >
+                              <span>Hapus</span>
+                              <Trash2 className="size-3.5 text-red-500" />
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </td>
                     </tr>
                   );
@@ -104,6 +237,63 @@ export default function RoutesSection() {
           </table>
         </div>
       </div>
+
+      {/* Dialog Create & Edit Rute */}
+      <RouteFormDialog
+        open={isFormOpen}
+        onOpenChange={setIsFormOpen}
+        initialData={selectedRoute}
+      />
+
+      {/* Dialog Konfirmasi Hapus Rute */}
+      <Dialog
+        open={Boolean(routeToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setRouteToDelete(null);
+        }}
+      >
+        <DialogContent className="rounded-2xl border-slate-200/80 bg-white sm:max-w-md">
+          <DialogHeader>
+            <div className="mb-2 flex size-10 items-center justify-center rounded-xl bg-red-50 text-red-600">
+              <AlertTriangle className="size-5" />
+            </div>
+            <DialogTitle className="text-base font-semibold text-slate-900">
+              Hapus Rute Perjalanan?
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed text-slate-500">
+              Apakah Anda yakin ingin menghapus rute{" "}
+              <span className="font-semibold text-slate-700">
+                {routeToDelete?.name}
+              </span>
+              ? Skenario simulasi yang pernah memakai rute ini tetap aman, namun
+              referensi rutenya akan dilepas.
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRouteToDelete(null)}
+              disabled={deleteMutation.isPending}
+              className="cursor-pointer rounded-lg border-slate-200"
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              onClick={handleConfirmDelete}
+              disabled={deleteMutation.isPending}
+              className="cursor-pointer rounded-lg bg-red-600 font-semibold text-white shadow-none hover:bg-red-700"
+            >
+              {deleteMutation.isPending && (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              )}
+              Ya, Hapus
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
