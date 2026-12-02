@@ -1,234 +1,442 @@
 "use client";
 
 import * as React from "react";
-import { X } from "lucide-react";
+import { Bike, Car, Loader2, Route } from "lucide-react";
+import { useNavigationLoader } from "@/components/navigation-loader";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { ROUTE_OPTIONS, formatDateLabel, inferVariance } from "./data";
-import type { CommuteLogEntry } from "./types";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { api } from "@/trpc/react";
+import { calculateDailyFuelAndCost, formatRupiahNumber } from "./data";
+import type { UserRouteItem, UserVehicleItem } from "./types";
 
 interface LogCommuteModalProps {
   open: boolean;
   monthId: string;
-  onClose: () => void;
-  onSubmit: (entry: CommuteLogEntry) => void;
+  routes: UserRouteItem[];
+  vehicles: UserVehicleItem[];
+  onOpenChange: (open: boolean) => void;
+}
+
+function getDefaultDateForMonth(monthId: string): string {
+  const now = new Date();
+  const currentMonthId = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  if (monthId === currentMonthId) {
+    return `${currentMonthId}-${String(now.getDate()).padStart(2, "0")}`;
+  }
+  return `${monthId}-01`;
 }
 
 export default function LogCommuteModal({
   open,
   monthId,
-  onClose,
-  onSubmit,
+  routes,
+  vehicles,
+  onOpenChange,
 }: LogCommuteModalProps) {
-  const defaultDate = `${monthId}-20`;
-  const [isoDate, setIsoDate] = React.useState(defaultDate);
-  const [route, setRoute] = React.useState<string>(ROUTE_OPTIONS[0]);
-  const [trafficDelayMins, setTrafficDelayMins] = React.useState("19");
-  const [estFuelUsedL, setEstFuelUsedL] = React.useState("1.26");
-  const [actualCostRp, setActualCostRp] = React.useState("12600");
-  const [error, setError] = React.useState<string | null>(null);
+  const utils = api.useUtils();
+  const { startLoading, stopLoading, finishWithToast } = useNavigationLoader();
 
+  const defaultRoute = React.useMemo(
+    () => routes.find((r) => r.isActive) ?? routes[0],
+    [routes],
+  );
+  const defaultVehicle = React.useMemo(
+    () => vehicles.find((v) => v.isActive) ?? vehicles[0],
+    [vehicles],
+  );
+
+  const [commuteDate, setCommuteDate] = React.useState(() =>
+    getDefaultDateForMonth(monthId),
+  );
+  const [routeId, setRouteId] = React.useState<string>("");
+  const [vehicleId, setVehicleId] = React.useState<string>("");
+  const [distanceKm, setDistanceKm] = React.useState("24");
+  const [trafficMins, setTrafficMins] = React.useState("25");
+  const [fuelLiters, setFuelLiters] = React.useState("0.91");
+  const [actualCostRp, setActualCostRp] = React.useState("9100");
+  const [manualCostOverride, setManualCostOverride] = React.useState(false);
+  const [notes, setNotes] = React.useState("");
+
+  const selectedRoute = React.useMemo(
+    () => routes.find((r) => r.id === routeId) ?? defaultRoute,
+    [routes, routeId, defaultRoute],
+  );
+  const selectedVehicle = React.useMemo(
+    () => vehicles.find((v) => v.id === vehicleId) ?? defaultVehicle,
+    [vehicles, vehicleId, defaultVehicle],
+  );
+
+  // Reset form saat modal dibuka
   React.useEffect(() => {
-    if (open) {
-      setIsoDate(`${monthId}-20`);
-      setRoute(ROUTE_OPTIONS[0]);
-      setTrafficDelayMins("19");
-      setEstFuelUsedL("1.26");
-      setActualCostRp("12600");
-      setError(null);
-    }
-  }, [open, monthId]);
+    if (!open) return;
 
-  if (!open) return null;
+    const initialRoute = routes.find((r) => r.isActive) ?? routes[0];
+    const initialVehicle = vehicles.find((v) => v.isActive) ?? vehicles[0];
+
+    setCommuteDate(getDefaultDateForMonth(monthId));
+    setRouteId(initialRoute?.id ?? "");
+    setVehicleId(initialVehicle?.id ?? "");
+    setDistanceKm(String(initialRoute?.roundTripDistanceKm ?? 24));
+    setTrafficMins(String(initialRoute?.avgTrafficMinutes ?? 20));
+    setManualCostOverride(false);
+    setNotes("");
+  }, [open, monthId, routes, vehicles]);
+
+  // Hitung ulang estimasi BBM dan biaya otomatis dari spek kendaraan + jarak + macet
+  React.useEffect(() => {
+    if (!open || manualCostOverride || !selectedVehicle) return;
+
+    const parsedDistance = Number(distanceKm);
+    const parsedTraffic = Number(trafficMins);
+    if (
+      Number.isNaN(parsedDistance) ||
+      parsedDistance <= 0 ||
+      Number.isNaN(parsedTraffic) ||
+      parsedTraffic < 0
+    ) {
+      return;
+    }
+
+    const { fuelLiters: estFuel, costRp } = calculateDailyFuelAndCost({
+      distanceKm: parsedDistance,
+      trafficMinutes: parsedTraffic,
+      vehicle: selectedVehicle,
+    });
+
+    setFuelLiters(String(estFuel));
+    setActualCostRp(String(costRp));
+  }, [
+    open,
+    distanceKm,
+    trafficMins,
+    selectedVehicle,
+    manualCostOverride,
+  ]);
+
+  const createMutation = api.logs.createLog.useMutation({
+    onMutate: () => {
+      startLoading();
+    },
+    onSuccess: async () => {
+      await utils.logs.getDashboardData.invalidate();
+      finishWithToast("Catatan perjalanan harian berhasil disimpan.");
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      finishWithToast(error.message || "Gagal menyimpan catatan perjalanan.");
+    },
+    onSettled: () => {
+      stopLoading();
+    },
+  });
+
+  const handleRouteChange = (nextRouteId: string | null) => {
+    if (!nextRouteId) return;
+    setRouteId(nextRouteId);
+    const nextRoute = routes.find((r) => r.id === nextRouteId);
+    if (nextRoute) {
+      setDistanceKm(String(nextRoute.roundTripDistanceKm));
+      setTrafficMins(String(nextRoute.avgTrafficMinutes));
+      setManualCostOverride(false);
+    }
+  };
+
+  const handleVehicleChange = (nextVehicleId: string | null) => {
+    if (!nextVehicleId) return;
+    setVehicleId(nextVehicleId);
+    setManualCostOverride(false);
+  };
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const delay = Number(trafficDelayMins);
-    const fuel = Number(estFuelUsedL);
-    const cost = Number(actualCostRp);
+    if (!selectedRoute || !selectedVehicle) return;
 
-    if (!isoDate || Number.isNaN(delay) || delay < 0) {
-      setError("Please enter a valid date and traffic delay.");
-      return;
-    }
-    if (Number.isNaN(fuel) || fuel <= 0 || Number.isNaN(cost) || cost <= 0) {
-      setError("Fuel used and actual cost must be greater than zero.");
-      return;
-    }
-
-    const parsedDate = new Date(`${isoDate}T00:00:00`);
-    const dayOfMonth = Number.isNaN(parsedDate.getTime())
-      ? 1
-      : parsedDate.getDate();
-
-    onSubmit({
-      id: `log-${Date.now()}`,
-      isoDate,
-      dayOfMonth,
-      dateLabel: formatDateLabel(isoDate),
-      route,
-      trafficDelayMins: Math.round(delay),
-      estFuelUsedL: Number(fuel.toFixed(2)),
-      actualCostRp: Math.round(cost),
-      variance: inferVariance(delay),
+    createMutation.mutate({
+      commuteDate,
+      routeId: selectedRoute.id,
+      vehicleId: selectedVehicle.id,
+      actualDistanceKm: Number(distanceKm),
+      actualTrafficMinutes: Number(trafficMins),
+      estimatedFuelUsedLiters: Number(fuelLiters),
+      actualCostRp: Number(actualCostRp),
+      notes: notes.trim() || undefined,
     });
-    onClose();
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="log-commute-title"
-    >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2
-              id="log-commute-title"
-              className="text-orange-2xl text-lg font-semibold"
-            >
-              Log Today&apos;s Commute
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Record actual traffic delay and fuel cost to update the forecast.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="border-orange-md rounded-2xl border bg-white sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle className="text-orange-2xl text-xl font-semibold">
+            Catat Perjalanan Hari Ini
+          </DialogTitle>
+          <DialogDescription className="text-sm text-slate-500">
+            Pilih rute dan kendaraan tersimpan Anda untuk menghitung konsumsi
+            BBM serta memperbarui statistik empiris.
+          </DialogDescription>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4 pt-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="log-date"
+                className="text-sm font-medium text-slate-600"
+              >
+                Tanggal Perjalanan <span className="text-red-500">*</span>
+              </Label>
+              <Input
+                id="log-date"
+                type="date"
+                value={commuteDate}
+                onChange={(e) => setCommuteDate(e.target.value)}
+                required
+                className="h-9 rounded-lg border-slate-200"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-sm font-medium text-slate-600">
+                Rute Perjalanan <span className="text-red-500">*</span>
+              </Label>
+              <Select
+                value={selectedRoute?.id ?? ""}
+                onValueChange={handleRouteChange}
+              >
+                <SelectTrigger className="h-9 w-full cursor-pointer rounded-lg border-slate-200">
+                  <div className="flex items-center gap-2 truncate">
+                    <Route className="size-3.5 shrink-0 text-slate-400" />
+                    <SelectValue placeholder="Pilih rute">
+                      {selectedRoute
+                        ? `${selectedRoute.name} (${selectedRoute.roundTripDistanceKm} km)`
+                        : "Pilih rute"}
+                    </SelectValue>
+                  </div>
+                </SelectTrigger>
+                <SelectContent>
+                  {routes.map((route) => (
+                    <SelectItem
+                      key={route.id}
+                      value={route.id}
+                      className="cursor-pointer"
+                    >
+                      {route.name} ({route.roundTripDistanceKm} km)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
           <div className="space-y-1.5">
-            <label
-              htmlFor="commute-date"
-              className="text-orange-2xl block text-xs font-medium"
+            <Label className="text-sm font-medium text-slate-600">
+              Kendaraan Digunakan <span className="text-red-500">*</span>
+            </Label>
+            <Select
+              value={selectedVehicle?.id ?? ""}
+              onValueChange={handleVehicleChange}
             >
-              Date
-            </label>
+              <SelectTrigger className="h-9 w-full cursor-pointer rounded-lg border-slate-200">
+                <div className="flex items-center gap-2 truncate">
+                  {selectedVehicle?.vehicleType === "CAR" ? (
+                    <Car className="size-3.5 shrink-0 text-slate-400" />
+                  ) : (
+                    <Bike className="size-3.5 shrink-0 text-slate-400" />
+                  )}
+                  <SelectValue placeholder="Pilih kendaraan">
+                    {selectedVehicle
+                      ? `${selectedVehicle.name} · ${selectedVehicle.fuelType} (Rp ${formatRupiahNumber(selectedVehicle.fuelPricePerLiter)}/L)`
+                      : "Pilih kendaraan"}
+                  </SelectValue>
+                </div>
+              </SelectTrigger>
+              <SelectContent>
+                {vehicles.map((vehicle) => (
+                  <SelectItem
+                    key={vehicle.id}
+                    value={vehicle.id}
+                    className="cursor-pointer"
+                  >
+                    {vehicle.name} · {vehicle.fuelType} (Rp{" "}
+                    {formatRupiahNumber(vehicle.fuelPricePerLiter)}/L)
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="log-distance"
+                className="text-sm font-medium text-slate-600"
+              >
+                Jarak Aktual (km) <span className="text-red-500">*</span>
+              </Label>
+              <Input
+                id="log-distance"
+                type="number"
+                step="0.1"
+                min={0.5}
+                value={distanceKm}
+                onChange={(e) => {
+                  setDistanceKm(e.target.value);
+                  setManualCostOverride(false);
+                }}
+                required
+                className="h-9 rounded-lg border-slate-200 font-mono"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="log-traffic"
+                className="text-sm font-medium text-slate-600"
+              >
+                Macet Aktual (menit) <span className="text-red-500">*</span>
+              </Label>
+              <Input
+                id="log-traffic"
+                type="number"
+                step="1"
+                min={0}
+                value={trafficMins}
+                onChange={(e) => {
+                  setTrafficMins(e.target.value);
+                  setManualCostOverride(false);
+                }}
+                required
+                className="h-9 rounded-lg border-slate-200 font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">
+                Estimasi Otomatis dari Spek Kendaraan
+              </span>
+              {manualCostOverride && (
+                <button
+                  type="button"
+                  onClick={() => setManualCostOverride(false)}
+                  className="text-orange-xl cursor-pointer text-xs font-medium hover:underline"
+                >
+                  Reset ke otomatis
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label
+                  htmlFor="log-fuel"
+                  className="text-xs font-medium text-slate-600"
+                >
+                  Est. BBM Terpakai (L)
+                </Label>
+                <Input
+                  id="log-fuel"
+                  type="number"
+                  step="0.01"
+                  min={0.05}
+                  value={fuelLiters}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setFuelLiters(nextVal);
+                    setManualCostOverride(true);
+                    const numeric = Number(nextVal);
+                    if (!Number.isNaN(numeric) && numeric > 0 && selectedVehicle) {
+                      setActualCostRp(
+                        String(Math.round(numeric * selectedVehicle.fuelPricePerLiter)),
+                      );
+                    }
+                  }}
+                  required
+                  className="h-9 rounded-lg border-slate-200 bg-white font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label
+                  htmlFor="log-cost"
+                  className="text-xs font-medium text-slate-600"
+                >
+                  Biaya Aktual (Rp)
+                </Label>
+                <Input
+                  id="log-cost"
+                  type="number"
+                  step={100}
+                  min={500}
+                  value={actualCostRp}
+                  onChange={(e) => {
+                    setActualCostRp(e.target.value);
+                    setManualCostOverride(true);
+                  }}
+                  required
+                  className="h-9 rounded-lg border-slate-200 bg-white font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="log-notes"
+              className="text-sm font-medium text-slate-600"
+            >
+              Catatan (opsional)
+            </Label>
             <Input
-              id="commute-date"
-              type="date"
-              value={isoDate}
-              onChange={(e) => setIsoDate(e.target.value)}
-              className="h-9"
-              required
+              id="log-notes"
+              placeholder="Contoh: Hujan deras di persimpangan Cibiru"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              maxLength={255}
+              className="h-9 rounded-lg border-slate-200"
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="commute-route"
-              className="text-orange-2xl block text-xs font-medium"
-            >
-              Route
-            </label>
-            <select
-              id="commute-route"
-              value={route}
-              onChange={(e) => setRoute(e.target.value)}
-              className="border-input focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-lg border bg-white px-2.5 text-sm outline-none focus-visible:ring-3"
-            >
-              {ROUTE_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="commute-delay"
-                className="text-orange-2xl block text-xs font-medium"
-              >
-                Delay (mins)
-              </label>
-              <Input
-                id="commute-delay"
-                type="number"
-                min={0}
-                value={trafficDelayMins}
-                onChange={(e) => setTrafficDelayMins(e.target.value)}
-                className="h-9 font-mono"
-                required
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="commute-fuel"
-                className="text-orange-2xl block text-xs font-medium"
-              >
-                Fuel (L)
-              </label>
-              <Input
-                id="commute-fuel"
-                type="number"
-                step="0.01"
-                min={0.1}
-                value={estFuelUsedL}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setEstFuelUsedL(val);
-                  const numeric = Number(val);
-                  if (!Number.isNaN(numeric) && numeric > 0) {
-                    setActualCostRp(String(Math.round(numeric * 10000)));
-                  }
-                }}
-                className="h-9 font-mono"
-                required
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="commute-cost"
-                className="text-orange-2xl block text-xs font-medium"
-              >
-                Cost (Rp)
-              </label>
-              <Input
-                id="commute-cost"
-                type="number"
-                min={1000}
-                step={100}
-                value={actualCostRp}
-                onChange={(e) => setActualCostRp(e.target.value)}
-                className="h-9 font-mono"
-                required
-              />
-            </div>
-          </div>
-
-          {error && <p className="text-destructive text-xs">{error}</p>}
-
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <DialogFooter className="pt-2">
             <Button
               type="button"
               variant="outline"
-              onClick={onClose}
-              className="h-9 cursor-pointer"
+              onClick={() => onOpenChange(false)}
+              disabled={createMutation.isPending}
+              className="cursor-pointer rounded-lg border-slate-200"
             >
-              Cancel
+              Batal
             </Button>
             <Button
               type="submit"
-              className="bg-orange-lg hover:bg-orange-lg/90 text-orange-2xl h-9 cursor-pointer font-semibold"
+              disabled={createMutation.isPending || !selectedRoute || !selectedVehicle}
+              className="bg-orange-lg hover:bg-orange-lg/90 text-orange-2xl cursor-pointer rounded-lg font-semibold shadow-none"
             >
-              Save Commute
+              {createMutation.isPending && (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              )}
+              Simpan Catatan
             </Button>
-          </div>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

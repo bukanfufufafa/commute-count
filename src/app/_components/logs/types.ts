@@ -1,28 +1,19 @@
-export type CommuteVariance = "On Track" | "Traffic Spike" | "Below Forecast";
+import type { RouterOutputs } from "@/trpc/react";
 
-export interface CommuteLogEntry {
-  id: string;
-  /** ISO date string YYYY-MM-DD */
-  isoDate: string;
-  /** Day of month (1-31) */
-  dayOfMonth: number;
-  /** Display date e.g. "19 Nov 2026" */
-  dateLabel: string;
-  route: string;
-  trafficDelayMins: number;
-  estFuelUsedL: number;
-  actualCostRp: number;
-  variance: CommuteVariance;
-}
+export type LogsDashboardData = RouterOutputs["logs"]["getDashboardData"];
+export type UserRouteItem = LogsDashboardData["routes"][number];
+export type UserVehicleItem = LogsDashboardData["vehicles"][number];
+export type ActiveScenarioItem = LogsDashboardData["activeScenario"];
+export type DailyLogRecord = LogsDashboardData["logs"][number];
 
-export interface MonthlyCommuteConfig {
-  id: string;
-  label: string;
+export type CommuteVariance = "ON_TRACK" | "TRAFFIC_SPIKE" | "BELOW_FORECAST";
+
+export interface MonthOption {
+  id: string; // YYYY-MM
+  label: string; // e.g. "Desember 2026"
+  year: number;
+  monthIndex: number; // 0-11
   totalDaysInMonth: number;
-  initialStdEstimateMins: number;
-  predictedDailyCostRp: number;
-  dailyUncertaintyRp: number;
-  entries: CommuteLogEntry[];
 }
 
 export interface ChartDayPoint {
@@ -31,5 +22,4 @@ export interface ChartDayPoint {
   ciLower: number;
   ciUpper: number;
   actualCumulative: number | null;
-  entryDateLabel: string | null;
 }

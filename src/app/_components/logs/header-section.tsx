@@ -8,11 +8,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { MonthlyCommuteConfig } from "./types";
+import type { MonthOption } from "./types";
 
 interface HeaderSectionProps {
-  months: MonthlyCommuteConfig[];
-  selectedMonth: MonthlyCommuteConfig;
+  months: MonthOption[];
+  selectedMonth: MonthOption;
+  loggedCount: number;
+  canLog: boolean;
   onSelectMonth: (monthId: string) => void;
   onOpenLogModal: () => void;
 }
@@ -20,6 +22,8 @@ interface HeaderSectionProps {
 export default function HeaderSection({
   months,
   selectedMonth,
+  loggedCount,
+  canLog,
   onSelectMonth,
   onOpenLogModal,
 }: HeaderSectionProps) {
@@ -27,10 +31,11 @@ export default function HeaderSection({
     <section className="space-y-4">
       <div className="flex flex-col gap-1">
         <h1 className="text-orange-2xl text-3xl font-bold tracking-tight">
-          Daily Commute Log
+          Catatan Perjalanan Harian
         </h1>
         <p className="text-sm text-slate-500">
-          Turn everyday journeys into a more accurate forecast.
+          Ubah catatan perjalanan harian menjadi prediksi biaya BBM yang semakin
+          akurat.
         </p>
       </div>
 
@@ -66,16 +71,17 @@ export default function HeaderSection({
           </DropdownMenu>
 
           <span className="text-xs font-medium text-slate-500">
-            {selectedMonth.entries.length} commute days recorded
+            {loggedCount} hari perjalanan tercatat
           </span>
         </div>
 
         <Button
           onClick={onOpenLogModal}
-          className="bg-orange-lg hover:bg-orange-lg/90 text-orange-2xl h-9.5 cursor-pointer rounded-lg px-4 font-semibold shadow-none"
+          disabled={!canLog}
+          className="bg-orange-lg hover:bg-orange-lg/90 text-orange-2xl h-9.5 cursor-pointer rounded-lg px-4 font-semibold shadow-none disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Plus className="mr-1.5 size-4" />
-          <span>Log Today&apos;s Commute</span>
+          <span>Catat Perjalanan Hari Ini</span>
         </Button>
       </div>
     </section>

@@ -152,30 +152,30 @@ export default function CumulativeCostChart({
       <div className="flex flex-col justify-between gap-3 md:flex-row md:items-start">
         <div>
           <h2 className="text-orange-2xl text-base font-semibold tracking-tight">
-            Cumulative Fuel Cost: Actual vs. Predicted Confidence Band
+            Biaya BBM Kumulatif: Aktual vs. Pita Kepercayaan Prediksi
           </h2>
           <p className="mt-0.5 text-xs text-slate-400">
             {monthLabel} ·{" "}
             {latestActualPoint
               ? isBelowExpected
-                ? "Your actual spending is below the expected path."
-                : "Your actual spending is tracking above the expected path."
-              : "No commute entries logged yet for this month."}
+                ? "Pengeluaran aktual Anda berada di bawah jalur ekspektasi."
+                : "Pengeluaran aktual Anda melampaui jalur ekspektasi."
+              : "Belum ada perjalanan tercatat bulan ini — garis putus-putus menampilkan ekspektasi dari rute & kendaraan aktif."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
           <div className="flex items-center gap-1.5">
             <span className="bg-orange-md/55 inline-block h-2.5 w-3.5 rounded-xs" />
-            <span>95% Confidence Band</span>
+            <span>Pita Kepercayaan 95%</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="inline-block w-4 border-t-2 border-dashed border-slate-400" />
-            <span>Predicted Expected Path</span>
+            <span>Jalur Ekspektasi Prediksi</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="bg-orange-lg inline-block h-0.5 w-4 rounded-full" />
-            <span>Actual Logged Spending</span>
+            <span>Pengeluaran Aktual Tercatat</span>
           </div>
         </div>
       </div>
@@ -185,13 +185,13 @@ export default function CumulativeCostChart({
           viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
           className="h-auto w-full overflow-visible"
           role="img"
-          aria-label="Cumulative fuel cost chart comparing actual spending to predicted confidence band"
+          aria-label="Grafik biaya BBM kumulatif aktual terhadap pita kepercayaan prediksi"
           onMouseMove={handleMouseMove}
           onMouseLeave={() => setHoveredDay(null)}
         >
           {yTicks.map((tick) => {
             const y = yForValue(tick);
-            const label = `Rp ${Math.round(tick / 1000)}k`;
+            const label = `Rp ${Math.round(tick / 1000)}rb`;
             return (
               <g key={tick}>
                 <line
@@ -273,7 +273,7 @@ export default function CumulativeCostChart({
                 textAnchor="middle"
                 className="fill-slate-400 font-mono text-[10px]"
               >
-                Day {day}
+                Hari {day}
               </text>
             );
           })}
@@ -292,18 +292,16 @@ export default function CumulativeCostChart({
           >
             <div className="flex items-center gap-2.5 whitespace-nowrap">
               <span className="text-slate-300">
-                {activePoint.actualCumulative !== null ? "Actual" : "Expected"}
+                {activePoint.actualCumulative !== null ? "Aktual" : "Ekspektasi"}
               </span>
               <span className="font-mono font-semibold">
                 Rp {formatRupiahNumber(activeValue)}
               </span>
             </div>
-            {hoveredDay !== null && (
-              <div className="mt-0.5 whitespace-nowrap text-[10px] text-slate-400">
-                Day {activePoint.day} · Est. Rp{" "}
-                {formatRupiahNumber(activePoint.expectedCumulative)}
-              </div>
-            )}
+            <div className="mt-0.5 whitespace-nowrap text-[10px] text-slate-400">
+              Hari ke-{activePoint.day} · Prediksi Rp{" "}
+              {formatRupiahNumber(activePoint.expectedCumulative)}
+            </div>
           </div>
         )}
       </div>
